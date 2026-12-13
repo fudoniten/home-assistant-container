@@ -26,7 +26,7 @@
     # flake used to pin `python3` to 3.13 in one) puts every downstream
     # derivation outside cache.nixos.org, so the consuming host rebuilds it
     # all from source. Take packages from the same `nixpkgs` the host uses.
-    nixpkgs.url = "nixpkgs/nixos-26.05";
+    nixpkgs.url = "nixpkgs/nixos-26.11";
     utils.url = "github:numtide/flake-utils";
 
     # Arion - Nix-based Docker Compose manager
@@ -56,16 +56,26 @@
   # Outputs
   # ============================================================================
 
-  outputs = { self, nixpkgs, utils, arion, ... }@inputs:
+  outputs =
+    {
+      self,
+      nixpkgs,
+      utils,
+      arion,
+      ...
+    }@inputs:
 
     # Build packages only for Linux systems
     # Home Assistant containers are Linux-only (primarily x86_64)
-    utils.lib.eachSystem [ "x86_64-linux" "aarch64-linux" ] (system:
+    utils.lib.eachSystem [ "x86_64-linux" "aarch64-linux" ] (
+      system:
       # Build through the overlay rather than beside it, so `packages` and
       # `pkgs.home-assistant-local-components` are the same derivations and
       # there is one place that says which version each component is.
-      let pkgs = nixpkgs.legacyPackages."${system}".extend self.overlays.default;
-      in {
+      let
+        pkgs = nixpkgs.legacyPackages."${system}".extend self.overlays.default;
+      in
+      {
         # Custom Home Assistant component packages
         # These are built from external GitHub repositories
         packages = {
@@ -82,113 +92,120 @@
         # Formatter for `nix fmt`
         # Use nixfmt-rfc-style for consistent Nix code formatting
         formatter = pkgs.nixfmt-rfc-style;
-      }) // {
-        # ======================================================================
-        # Overlays
-        # ======================================================================
-        # Overlays make our custom packages available in nixpkgs
-        # Users can access them via pkgs.home-assistant-local-components
+      }
+    )
+    // {
+      # ======================================================================
+      # Overlays
+      # ======================================================================
+      # Overlays make our custom packages available in nixpkgs
+      # Users can access them via pkgs.home-assistant-local-components
 
-        overlays = rec {
-          default = nixpkgs.lib.composeExtensions homeAssistantPython
-            homeAssistantComponents;
+      overlays = rec {
+        default = nixpkgs.lib.composeExtensions homeAssistantPython homeAssistantComponents;
 
-          # nixpkgs marks aiounittest `disabled = pythonAtLeast "3.14"` while
-          # home-assistant requires 3.14, so anything reaching aiounittest
-          # through home-assistant's Python scope throws at *evaluation* time:
-          #
-          #     error: aiounittest-1.5.0 not supported for interpreter python3.14
-          #
-          # The path is `extraComponents = [ ... "august" ... ]` -> `yalexs`
-          # (the August library) -> aiounittest in its `nativeCheckInputs`.
-          # It surfaces from `systemd.services.home-assistant.environment`,
-          # because the NixOS module's `environment.PYTHONPATH =
-          # package.pythonPath` forces the whole component environment.
-          # `home-assistant.drvPath` does NOT force it -- extraComponents does
-          # not change the home-assistant derivation itself -- so checking that
-          # alone will tell you there is no problem when there is one.
-          #
-          # Patch it in the interpreter set home-assistant builds from, not on
-          # home-assistant itself: `home-assistant-custom-components` is scoped
-          # off `home-assistant.python3Packages`, so a package-level
-          # `packageOverrides` fixes home-assistant and leaves the component
-          # sets broken.
-          #
-          # The blast radius is just the yalexs chain. Measured on the module's
-          # real component set with `august` dropped: 285 store paths on
-          # PYTHONPATH with and without this overlay, zero differing.
-          #
-          # yalexs's own tests are off too. Plain nixpkgs cannot evaluate yalexs
-          # on 3.14 at all, so Hydra never builds it and it is never in the
-          # cache: every nixpkgs bump that touches its inputs rebuilds it on the
-          # deploying host, against an aiounittest upstream disables on 3.14
-          # for being broken there (kwarunek/aiounittest#28). A failing suite
-          # then blocks the whole host's deploy over a library's tests.
-          # `pythonImportsCheck` still runs, so a yalexs that will not import
-          # still fails the build.
-          homeAssistantPython = _final: prev: {
-            python314Packages = prev.python314Packages.overrideScope
-              (_pyFinal: pyPrev: {
-                aiounittest = pyPrev.aiounittest.overridePythonAttrs (_old: {
-                  disabled = false;
-                  doCheck = false;
-                  nativeCheckInputs = [ ];
-                });
-                yalexs = pyPrev.yalexs.overridePythonAttrs (_old: {
-                  doCheck = false;
-                });
+        # nixpkgs marks aiounittest `disabled = pythonAtLeast "3.14"` while
+        # home-assistant requires 3.14, so anything reaching aiounittest
+        # through home-assistant's Python scope throws at *evaluation* time:
+        #
+        #     error: aiounittest-1.5.0 not supported for interpreter python3.14
+        #
+        # The path is `extraComponents = [ ... "august" ... ]` -> `yalexs`
+        # (the August library) -> aiounittest in its `nativeCheckInputs`.
+        # It surfaces from `systemd.services.home-assistant.environment`,
+        # because the NixOS module's `environment.PYTHONPATH =
+        # package.pythonPath` forces the whole component environment.
+        # `home-assistant.drvPath` does NOT force it -- extraComponents does
+        # not change the home-assistant derivation itself -- so checking that
+        # alone will tell you there is no problem when there is one.
+        #
+        # Patch it in the interpreter set home-assistant builds from, not on
+        # home-assistant itself: `home-assistant-custom-components` is scoped
+        # off `home-assistant.python3Packages`, so a package-level
+        # `packageOverrides` fixes home-assistant and leaves the component
+        # sets broken.
+        #
+        # The blast radius is just the yalexs chain. Measured on the module's
+        # real component set with `august` dropped: 285 store paths on
+        # PYTHONPATH with and without this overlay, zero differing.
+        #
+        # yalexs's own tests are off too. Plain nixpkgs cannot evaluate yalexs
+        # on 3.14 at all, so Hydra never builds it and it is never in the
+        # cache: every nixpkgs bump that touches its inputs rebuilds it on the
+        # deploying host, against an aiounittest upstream disables on 3.14
+        # for being broken there (kwarunek/aiounittest#28). A failing suite
+        # then blocks the whole host's deploy over a library's tests.
+        # `pythonImportsCheck` still runs, so a yalexs that will not import
+        # still fails the build.
+        homeAssistantPython = _final: prev: {
+          python314Packages = prev.python314Packages.overrideScope (
+            _pyFinal: pyPrev: {
+              aiounittest = pyPrev.aiounittest.overridePythonAttrs (_old: {
+                disabled = false;
+                doCheck = false;
+                nativeCheckInputs = [ ];
               });
-          };
-
-          # Build the local components from the *consuming* package set
-          # (`final`), not from this flake's own `nixpkgs`. Reading them out of
-          # `self.packages.<system>` ignored final/prev entirely, so a consumer
-          # got components built against whatever nixpkgs this flake happened
-          # to be locked to -- a different Python set from the home-assistant
-          # actually running them, and a second nixpkgs in the closure.
-          homeAssistantComponents = final: _prev: {
-            home-assistant-local-components =
-              # Scoped off home-assistant's own Python set, exactly as nixpkgs
-              # scopes `home-assistant-custom-components`. That is what lets the
-              # component files take their Python dependencies as unqualified
-              # arguments and still get them from the interpreter home-assistant
-              # runs, rather than the top-level one (3.13 against 3.14 on 26.05).
-              let inherit (final.home-assistant.python3Packages) callPackage;
-              in {
-                # Node-Red integration component
-                # Allows creating visual automation flows that integrate with Home Assistant
-                nodered = callPackage ./hass-node-red.nix {
-                  inherit (inputs) hass-node-red;
-                  version = "4.2.3";
-                };
-
-                # No Longer Evil thermostat component
-                # Integrates jailbroken Nest thermostats via the No Longer Evil cloud API
-                nolongerevil = callPackage ./nolongerevil.nix {
-                  inherit (inputs) nolongerevil;
-                  version = "1.0.1";
-                };
-              };
-          };
+              yalexs = pyPrev.yalexs.overridePythonAttrs (_old: {
+                doCheck = false;
+              });
+            }
+          );
         };
 
-        # ======================================================================
-        # NixOS Modules
-        # ======================================================================
-        # The main module that users import to enable Home Assistant containers
+        # Build the local components from the *consuming* package set
+        # (`final`), not from this flake's own `nixpkgs`. Reading them out of
+        # `self.packages.<system>` ignored final/prev entirely, so a consumer
+        # got components built against whatever nixpkgs this flake happened
+        # to be locked to -- a different Python set from the home-assistant
+        # actually running them, and a second nixpkgs in the closure.
+        homeAssistantComponents = final: _prev: {
+          home-assistant-local-components =
+            # Scoped off home-assistant's own Python set, exactly as nixpkgs
+            # scopes `home-assistant-custom-components`. That is what lets the
+            # component files take their Python dependencies as unqualified
+            # arguments and still get them from the interpreter home-assistant
+            # runs, rather than the top-level one (3.13 against 3.14 on 26.05).
+            let
+              inherit (final.home-assistant.python3Packages) callPackage;
+            in
+            {
+              # Node-Red integration component
+              # Allows creating visual automation flows that integrate with Home Assistant
+              nodered = callPackage ./hass-node-red.nix {
+                inherit (inputs) hass-node-red;
+                version = "4.2.3";
+              };
 
-        nixosModules = rec {
-          default = homeAssistantContainer;
-
-          homeAssistantContainer = { ... }: {
-            # Apply our overlay so the module can access local components
-            config.nixpkgs.overlays = [ self.overlays.default ];
-
-            # Import required modules:
-            # 1. Arion - for container orchestration
-            # 2. Our main module - defines services.homeAssistantContainer options
-            imports = [ arion.nixosModules.arion ./home-assistant-container.nix ];
-          };
+              # No Longer Evil thermostat component
+              # Integrates jailbroken Nest thermostats via the No Longer Evil cloud API
+              nolongerevil = callPackage ./nolongerevil.nix {
+                inherit (inputs) nolongerevil;
+                version = "1.0.1";
+              };
+            };
         };
       };
+
+      # ======================================================================
+      # NixOS Modules
+      # ======================================================================
+      # The main module that users import to enable Home Assistant containers
+
+      nixosModules = rec {
+        default = homeAssistantContainer;
+
+        homeAssistantContainer = { ... }: {
+          # Apply our overlay so the module can access local components
+          config.nixpkgs.overlays = [ self.overlays.default ];
+
+          # Import required modules:
+          # 1. Arion - for container orchestration
+          # 2. Our main module - defines services.homeAssistantContainer options
+          imports = [
+            arion.nixosModules.arion
+            ./home-assistant-container.nix
+          ];
+        };
+      };
+    };
 }
