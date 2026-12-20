@@ -145,8 +145,8 @@ you still carry that overlay for this module, drop it.
       longitude = -122.3321;
     };
 
-    # Network configuration
-    trusted-proxies = [ "127.0.0.0/16" "10.0.0.0/16" "::1" ];
+    # Trusted proxies / X-Forwarded-For are set in the HA UI
+    # (Settings > System > Network) since HA 2026.8.
 
     # Prometheus metrics (set to null to disable)
     prometheus = {

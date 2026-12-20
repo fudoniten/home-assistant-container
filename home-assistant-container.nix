@@ -222,19 +222,6 @@ in {
       example = "My Smart Home";
     };
 
-    # Network configuration
-    # Controls proxy and network security settings
-
-    # Trusted proxy networks for reverse proxy setups
-    # These networks can send X-Forwarded-For headers that Home Assistant will trust
-    # Default includes localhost and typical Docker/home network ranges
-    trusted-proxies = mkOption {
-      type = listOf str;
-      description = "List of trusted proxy networks in CIDR notation.";
-      default = [ "127.0.0.0/8" "10.0.0.0/16" "::1" ];
-      example = [ "127.0.0.1" "192.168.1.100" ];
-    };
-
     # Prometheus metrics configuration
     prometheus = mkOption {
       type = nullOr (submodule {
@@ -598,15 +585,11 @@ in {
                     recorder = { }; # Database recording
                     default_config = { }; # Load default configuration
 
-                    # HTTP server configuration
-                    http = {
-                      server_host = [ "0.0.0.0" ]; # Listen on all interfaces
-                      server_port = 8123;
-                      use_x_forwarded_for = true; # Trust proxy headers
-                      # Trusted proxy networks (for reverse proxy setups)
-                      # Configurable via trusted-proxies option
-                      trusted_proxies = cfg.trusted-proxies;
-                    };
+                    # No `http:` block: since Home Assistant 2026.8 the HTTP
+                    # settings (listen address, X-Forwarded-For, trusted
+                    # proxies) live in the UI under Settings > System >
+                    # Network and are stored in .storage. YAML is deprecated
+                    # and stops working in 2027.2.
 
                     # General Home Assistant settings
                     homeassistant = {
